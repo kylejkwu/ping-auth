@@ -11,6 +11,7 @@ public class AuthProperties {
     private String issuer = "ping-auth";
     private Duration tokenTtl = Duration.ofHours(2);
     private String secret;
+    private final Jwt jwt = new Jwt();
 
     public boolean isEnabled() {
         return enabled;
@@ -42,5 +43,40 @@ public class AuthProperties {
 
     public void setSecret(String secret) {
         this.secret = secret;
+    }
+
+    public Jwt getJwt() {
+        return jwt;
+    }
+
+    public static class Jwt {
+
+        private String header = "Authorization";
+        private String prefix = "Bearer ";
+        private String claim = "authorities";
+
+        public String getHeader() {
+            return header;
+        }
+
+        public void setHeader(String header) {
+            this.header = header;
+        }
+
+        public String getPrefix() {
+            return prefix;
+        }
+
+        public void setPrefix(String prefix) {
+            this.prefix = prefix;
+        }
+
+        public String getClaim() {
+            return claim;
+        }
+
+        public void setClaim(String claim) {
+            this.claim = claim;
+        }
     }
 }

@@ -2,6 +2,7 @@ ping-auth
 =========
 
 ping-auth is a reusable Maven library for Spring Boot authentication.
+It uses Spring Security and JWT bearer tokens.
 It is a plain jar, not a web application and not executable.
 
 
@@ -33,7 +34,9 @@ LAYOUT
     src/main/java/com/ping/auth/config
         Configuration properties and auto-configuration.
     src/main/java/com/ping/auth/jwt
-        Reserved for JWT-specific implementations.
+        JWT token issuance and validation.
+    src/main/java/com/ping/auth/security
+        Spring Security filter chain and bearer token filter.
 
 
 CONFIGURATION
@@ -45,3 +48,7 @@ CONFIGURATION
         issuer: ping-auth
         token-ttl: 2h
         secret: replace-me
+        jwt:
+          header: Authorization
+          prefix: "Bearer "
+          claim: authorities

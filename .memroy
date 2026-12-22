@@ -15,4 +15,5 @@ Package layout:
     model      request, principal, and result models
     exception  authentication exception hierarchy
     config     properties and auto-configuration
-    jwt        reserved for JWT-specific implementations
+    jwt        JWT token issuance and validation
+    security   Spring Security filter chain and bearer token filter
