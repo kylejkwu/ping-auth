@@ -8,7 +8,6 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -34,8 +33,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String token = header.substring(prefix.length()).trim();
             if (!token.isEmpty() && SecurityContextHolder.getContext().getAuthentication() == null) {
                 try {
-                    Authentication authentication = tokenValidator.validate(token);
-                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                    tokenValidator.authenticate(token);
                 } catch (RuntimeException ex) {
                     SecurityContextHolder.clearContext();
                     response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid authentication token");

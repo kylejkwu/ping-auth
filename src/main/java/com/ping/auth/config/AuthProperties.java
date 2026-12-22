@@ -53,7 +53,6 @@ public class AuthProperties {
 
         private String header = "Authorization";
         private String prefix = "Bearer ";
-        private String claim = "authorities";
 
         public String getHeader() {
             return header;
@@ -71,12 +70,5 @@ public class AuthProperties {
             this.prefix = prefix;
         }
 
-        public String getClaim() {
-            return claim;
-        }
-
-        public void setClaim(String claim) {
-            this.claim = claim;
-        }
     }
 }

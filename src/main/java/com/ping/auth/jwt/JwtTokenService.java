@@ -11,7 +11,6 @@ import com.ping.auth.config.AuthProperties;
 import com.ping.auth.core.TokenService;
 import com.ping.auth.exception.TokenException;
 import com.ping.auth.model.AuthPrincipal;
-import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -40,14 +39,16 @@ public class JwtTokenService implements TokenService {
         try {
             Instant now = clock.instant();
             Instant expiresAt = now.plus(properties.getTokenTtl());
-            return Jwts.builder()
+            var builder = Jwts.builder()
                     .issuer(properties.getIssuer())
                     .subject(principal.subject())
-                    .claim(properties.getJwt().getClaim(), principal.authorities())
                     .issuedAt(Date.from(now))
                     .expiration(Date.from(expiresAt))
-                    .signWith(signingKey)
-                    .compact();
+                    .signWith(signingKey);
+            if (principal.tokenVersion() != null) {
+                builder.claim("tv", principal.tokenVersion());
+            }
+            return builder.compact();
         } catch (RuntimeException ex) {
             throw new TokenException("Unable to issue authentication token", ex);
         }
@@ -56,14 +57,16 @@ public class JwtTokenService implements TokenService {
     @Override
     public AuthPrincipal verify(String token) {
         try {
-            Claims claims = Jwts.parser()
+            var claims = Jwts.parser()
                     .verifyWith(signingKey)
                     .clock(() -> Date.from(clock.instant()))
                     .requireIssuer(properties.getIssuer())
                     .build()
                     .parseSignedClaims(token)
                     .getPayload();
-            return AuthPrincipal.fromClaims(claims, properties.getJwt().getClaim());
+            Object tokenVersion = claims.get("tv");
+            Long version = tokenVersion instanceof Number number ? number.longValue() : null;
+            return new AuthPrincipal(claims.getSubject(), version);
         } catch (JwtException | IllegalArgumentException ex) {
             throw new TokenException("Invalid authentication token", ex);
         }

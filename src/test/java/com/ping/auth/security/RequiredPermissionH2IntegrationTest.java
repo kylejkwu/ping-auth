@@ -1,22 +1,27 @@
 package com.ping.auth.security;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.Base64;
-import java.util.LinkedHashSet;
-import java.util.Set;
 
 import com.ping.auth.config.AuthAutoConfiguration;
 import com.ping.auth.config.AuthProperties;
 import com.ping.auth.config.PingWebSecurityAutoConfiguration;
 import com.ping.auth.jwt.JwtTokenService;
 import com.ping.auth.model.AuthPrincipal;
+import org.apache.ibatis.builder.xml.XMLMapperBuilder;
+import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
+import org.apache.ibatis.mapping.Environment;
+import org.apache.ibatis.session.Configuration;
+import org.apache.ibatis.session.SqlSessionFactory;
+import org.apache.ibatis.session.SqlSessionFactoryBuilder;
+import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -25,13 +30,13 @@ import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfi
 import org.springframework.boot.autoconfigure.security.servlet.SecurityFilterAutoConfiguration;
 import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
-import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.context.ConfigurableWebApplicationContext;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -46,6 +51,8 @@ class RequiredPermissionH2IntegrationTest {
 
     private static String readerToken;
     private static String adminToken;
+    private static SqlSessionFactory sqlSessionFactory;
+
     @BeforeAll
     static void seedH2AndIssueTokens() throws Exception {
         String schema = Files.readString(Path.of("sql/rbac.sql"), StandardCharsets.UTF_8);
@@ -66,25 +73,17 @@ class RequiredPermissionH2IntegrationTest {
                     statement.execute(ddl);
                 }
             }
-            insertUser(statement, 1L, "alice", "reader", true, 1);
-            insertUser(statement, 2L, "bob", "admin", true, 1);
-            insertRole(statement, 1L, "ROLE_READER", true);
-            insertRole(statement, 2L, "ROLE_ADMIN", true);
-            insertPermission(statement, 1L, "PERM_USER_READ", true);
-            insertPermission(statement, 2L, "PERM_USER_WRITE", true);
-            insertPermission(statement, 3L, "PERM_ADMIN_ACCESS", true);
-            insertUserRole(statement, 1L, 1L);
-            insertUserRole(statement, 2L, 2L);
-            insertRolePermission(statement, 1L, 1L);
-            insertRolePermission(statement, 2L, 1L);
-            insertRolePermission(statement, 2L, 2L);
-            insertRolePermission(statement, 2L, 3L);
+            for (String dml : Files.readString(Path.of("sql/example.insert.sql"), StandardCharsets.UTF_8).split(";")) {
+                if (!dml.isBlank()) {
+                    statement.execute(dml);
+                }
+            }
         }
 
-        readerToken = new JwtTokenService(testProperties())
-                .issue(loadAuthorities(1L));
-        adminToken = new JwtTokenService(testProperties())
-                .issue(loadAuthorities(2L));
+        sqlSessionFactory = createSqlSessionFactory();
+        JwtTokenService tokenService = new JwtTokenService(testProperties());
+        readerToken = tokenService.issue(new AuthPrincipal("1", 1L));
+        adminToken = tokenService.issue(new AuthPrincipal("2", 1L));
     }
 
     @Test
@@ -124,10 +123,44 @@ class RequiredPermissionH2IntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void deniesRevokedPermissionWithoutReissuingToken() throws Exception {
+        execute("DELETE FROM sys_role_permission WHERE role_id = 1 AND permission_id = 1");
+        try {
+            buildMockMvc().perform(get("/users").header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isForbidden());
+        } finally {
+            execute("INSERT INTO sys_role_permission (role_id, permission_id) VALUES (1, 1)");
+        }
+    }
+
+    @Test
+    void rejectsTokenWhenUserIsDisabled() throws Exception {
+        execute("UPDATE sys_user SET enabled = FALSE WHERE id = 1");
+        try {
+            buildMockMvc().perform(get("/users").header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isUnauthorized());
+        } finally {
+            execute("UPDATE sys_user SET enabled = TRUE WHERE id = 1");
+        }
+    }
+
+    @Test
+    void rejectsTokenAfterTokenVersionChange() throws Exception {
+        execute("UPDATE sys_user SET token_version = 2 WHERE id = 1");
+        try {
+            buildMockMvc().perform(get("/users").header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isUnauthorized());
+        } finally {
+            execute("UPDATE sys_user SET token_version = 1 WHERE id = 1");
+        }
+    }
+
     private static MockMvc buildMockMvc() {
         MockMvc[] holder = new MockMvc[1];
         new WebApplicationContextRunner()
                 .withPropertyValues("ping.auth.secret=" + SECRET)
+                .withUserConfiguration(TestSqlSessionFactoryConfiguration.class)
                 .withUserConfiguration(TestControllerConfiguration.class)
                 .withConfiguration(AutoConfigurations.of(
                         MessageSourceAutoConfiguration.class,
@@ -137,13 +170,37 @@ class RequiredPermissionH2IntegrationTest {
                         SecurityAutoConfiguration.class,
                         SecurityFilterAutoConfiguration.class))
                 .run(context -> {
-                    WebApplicationContext webContext = context.getSourceApplicationContext(
-                            org.springframework.web.context.ConfigurableWebApplicationContext.class);
+                    ConfigurableWebApplicationContext webContext = context.getSourceApplicationContext(
+                            ConfigurableWebApplicationContext.class);
                     holder[0] = MockMvcBuilders.webAppContextSetup(webContext)
                             .addFilters(webContext.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class))
                             .build();
                 });
         return holder[0];
+    }
+
+    private static SqlSessionFactory createSqlSessionFactory() {
+        UnpooledDataSource dataSource = new UnpooledDataSource("org.h2.Driver", JDBC_URL, "sa", "");
+        Environment environment = new Environment("test", new JdbcTransactionFactory(), dataSource);
+        org.apache.ibatis.session.Configuration configuration =
+                new org.apache.ibatis.session.Configuration(environment);
+        try (InputStream inputStream = RequiredPermissionH2IntegrationTest.class.getClassLoader()
+                .getResourceAsStream("com/ping/auth/mybatis/RbacMapper.xml")) {
+            XMLMapperBuilder builder = new XMLMapperBuilder(
+                    inputStream, configuration, "com/ping/auth/mybatis/RbacMapper.xml",
+                    configuration.getSqlFragments());
+            builder.parse();
+        } catch (IOException ex) {
+            throw new IllegalStateException("Failed to load RbacMapper.xml", ex);
+        }
+        return new SqlSessionFactoryBuilder().build(configuration);
+    }
+
+    private static void execute(String sql) throws Exception {
+        try (Connection connection = DriverManager.getConnection(JDBC_URL, "sa", "");
+             Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        }
     }
 
     private static AuthProperties testProperties() {
@@ -152,64 +209,16 @@ class RequiredPermissionH2IntegrationTest {
         return properties;
     }
 
-    private static AuthPrincipal loadAuthorities(long userId) throws Exception {
-        Set<String> authorities = new LinkedHashSet<>();
-        try (Connection connection = DriverManager.getConnection(JDBC_URL, "sa", "")) {
-            try (PreparedStatement statement = connection.prepareStatement(
-                    "SELECT r.code FROM sys_user_role ur " +
-                    "JOIN sys_role r ON r.id = ur.role_id " +
-                    "WHERE ur.user_id = ? AND r.enabled = TRUE")) {
-                statement.setLong(1, userId);
-                try (ResultSet rows = statement.executeQuery()) {
-                    while (rows.next()) {
-                        authorities.add(rows.getString(1));
-                    }
-                }
-            }
-            try (PreparedStatement statement = connection.prepareStatement(
-                    "SELECT p.code FROM sys_user_role ur " +
-                    "JOIN sys_role r ON r.id = ur.role_id " +
-                    "JOIN sys_role_permission rp ON rp.role_id = ur.role_id " +
-                    "JOIN sys_permission p ON p.id = rp.permission_id " +
-                    "WHERE ur.user_id = ? AND r.enabled = TRUE AND p.enabled = TRUE")) {
-                statement.setLong(1, userId);
-                try (ResultSet rows = statement.executeQuery()) {
-                    while (rows.next()) {
-                        authorities.add(rows.getString(1));
-                    }
-                }
-            }
+    @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
+    static class TestSqlSessionFactoryConfiguration {
+
+        @Bean
+        SqlSessionFactory sqlSessionFactory() {
+            return sqlSessionFactory;
         }
-        return new AuthPrincipal(String.valueOf(userId), authorities);
     }
 
-    private static void insertUser(Statement statement, long id, String username, String hash,
-                                   boolean enabled, long tokenVersion) throws Exception {
-        statement.executeUpdate("INSERT INTO sys_user (id, username, password_hash, enabled, token_version) VALUES (" +
-                id + ", '" + username + "', '" + hash + "', " + (enabled ? "TRUE" : "FALSE") +
-                ", " + tokenVersion + ")");
-    }
-
-    private static void insertRole(Statement statement, long id, String code, boolean enabled) throws Exception {
-        statement.executeUpdate("INSERT INTO sys_role (id, code, enabled) VALUES (" +
-                id + ", '" + code + "', " + (enabled ? "TRUE" : "FALSE") + ")");
-    }
-
-    private static void insertPermission(Statement statement, long id, String code, boolean enabled) throws Exception {
-        statement.executeUpdate("INSERT INTO sys_permission (id, code, enabled) VALUES (" +
-                id + ", '" + code + "', " + (enabled ? "TRUE" : "FALSE") + ")");
-    }
-
-    private static void insertUserRole(Statement statement, long userId, long roleId) throws Exception {
-        statement.executeUpdate("INSERT INTO sys_user_role (user_id, role_id) VALUES (" + userId + ", " + roleId + ")");
-    }
-
-    private static void insertRolePermission(Statement statement, long roleId, long permissionId) throws Exception {
-        statement.executeUpdate("INSERT INTO sys_role_permission (role_id, permission_id) VALUES (" +
-                roleId + ", " + permissionId + ")");
-    }
-
-    @Configuration(proxyBeanMethods = false)
+    @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
     static class TestControllerConfiguration {
 
         @RestController

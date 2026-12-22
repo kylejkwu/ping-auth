@@ -10,6 +10,10 @@ import com.ping.auth.core.TokenService;
 import com.ping.auth.security.JwtAuthenticationFilter;
 import com.ping.auth.jwt.JwtTokenValidator;
 import org.springframework.security.web.SecurityFilterChain;
+import com.ping.auth.core.PermissionResolver;
+import com.ping.auth.core.UserLookupService;
+import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -21,6 +25,7 @@ class AuthAutoConfigurationTest {
 
     private final WebApplicationContextRunner webContextRunner = new WebApplicationContextRunner()
             .withPropertyValues("ping.auth.secret=bXktc2VjcmV0LWtleS13aXRoLWF0LWxlYXN0LTMyLWJ5dGVz")
+            .withUserConfiguration(TestDatabaseConfiguration.class)
             .withConfiguration(AutoConfigurations.of(
                     SecurityAutoConfiguration.class,
                     AuthAutoConfiguration.class,
@@ -60,5 +65,19 @@ class AuthAutoConfigurationTest {
     @Test
     void registersRequiredPermissionFilter() {
         webContextRunner.run(context -> assertThat(context).hasSingleBean(SecurityFilterChain.class));
+    }
+
+    @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
+    static class TestDatabaseConfiguration {
+
+        @org.springframework.context.annotation.Bean
+        UserLookupService userLookupService() {
+            return userId -> Optional.of(new com.ping.auth.model.AuthPrincipal(String.valueOf(userId), 1L));
+        }
+
+        @org.springframework.context.annotation.Bean
+        PermissionResolver permissionResolver() {
+            return userId -> Set.of("USER_READ");
+        }
     }
 }

@@ -1,9 +1,11 @@
 package com.ping.auth.security;
 
-import java.io.IOException;
+import java.util.Optional;
 import java.util.Set;
 
 import com.ping.auth.config.AuthProperties;
+import com.ping.auth.core.TokenService;
+import com.ping.auth.exception.TokenException;
 import com.ping.auth.jwt.JwtTokenValidator;
 import com.ping.auth.model.AuthPrincipal;
 import jakarta.servlet.FilterChain;
@@ -27,10 +29,12 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    void authenticatesValidBearerToken() throws Exception {
-        StubTokenService tokenService = new StubTokenService(true);
+    void loadsCurrentPermissionsFromDatabase() throws Exception {
+        StubTokenService tokenService = new StubTokenService(true, "1", 1L);
         JwtAuthenticationFilter filter = new JwtAuthenticationFilter(
-                new JwtTokenValidator(tokenService), new AuthProperties().getJwt());
+                new JwtTokenValidator(tokenService, userId -> Optional.of(new AuthPrincipal("alice", 1L)),
+                        userId -> Set.of("USER_READ")),
+                new AuthProperties().getJwt());
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Authorization", "Bearer valid-token");
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -40,19 +44,40 @@ class JwtAuthenticationFilterTest {
 
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         assertThat(authentication).isNotNull();
-        assertThat(authentication.getName()).isEqualTo("alice");
+        assertThat(authentication.getName()).isEqualTo("1");
         assertThat(authentication.getAuthorities()).extracting(Object::toString)
-                .containsExactly("USER");
+                .containsExactly("PERM_USER_READ");
         verify(chain).doFilter(request, response);
     }
 
     @Test
     void rejectsInvalidBearerToken() throws Exception {
-        StubTokenService tokenService = new StubTokenService(false);
+        StubTokenService tokenService = new StubTokenService(false, "1", 1L);
         JwtAuthenticationFilter filter = new JwtAuthenticationFilter(
-                new JwtTokenValidator(tokenService), new AuthProperties().getJwt());
+                new JwtTokenValidator(tokenService, userId -> Optional.of(new AuthPrincipal("alice", 1L)),
+                        userId -> Set.of("USER_READ")),
+                new AuthProperties().getJwt());
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Authorization", "Bearer invalid-token");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+
+        filter.doFilter(request, response, chain);
+
+        assertThat(response.getStatus()).isEqualTo(401);
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verifyNoInteractions(chain);
+    }
+
+    @Test
+    void rejectsStaleTokenVersion() throws Exception {
+        StubTokenService tokenService = new StubTokenService(true, "1", 1L);
+        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(
+                new JwtTokenValidator(tokenService, userId -> Optional.of(new AuthPrincipal("alice", 2L)),
+                        userId -> Set.of("USER_READ")),
+                new AuthProperties().getJwt());
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer stale-token");
         MockHttpServletResponse response = new MockHttpServletResponse();
         FilterChain chain = mock(FilterChain.class);
 
@@ -66,9 +91,13 @@ class JwtAuthenticationFilterTest {
     private static class StubTokenService implements com.ping.auth.core.TokenService {
 
         private final boolean valid;
+        private final String subject;
+        private final Long tokenVersion;
 
-        StubTokenService(boolean valid) {
+        StubTokenService(boolean valid, String subject, Long tokenVersion) {
             this.valid = valid;
+            this.subject = subject;
+            this.tokenVersion = tokenVersion;
         }
 
         @Override
@@ -79,9 +108,9 @@ class JwtAuthenticationFilterTest {
         @Override
         public AuthPrincipal verify(String token) {
             if (!valid) {
-                throw new com.ping.auth.exception.TokenException("invalid");
+                throw new TokenException("invalid");
             }
-            return new AuthPrincipal("alice", Set.of("USER"));
+            return new AuthPrincipal(subject, tokenVersion);
         }
     }
 }

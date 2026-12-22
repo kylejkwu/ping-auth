@@ -1,9 +1,11 @@
 package com.ping.auth.security;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import com.ping.auth.config.AuthProperties;
+import com.ping.auth.core.TokenService;
 import com.ping.auth.jwt.JwtTokenValidator;
 import com.ping.auth.model.AuthPrincipal;
 import jakarta.servlet.FilterChain;
@@ -90,7 +92,9 @@ class RequiredPermissionAuthorizationFilterTest {
     @Test
     void worksWithJwtAuthenticationFilter() throws Exception {
         JwtAuthenticationFilter jwtFilter = new JwtAuthenticationFilter(
-                new JwtTokenValidator(new StubTokenService("PERM_USER_READ")),
+                new JwtTokenValidator(new StubTokenService(),
+                        userId -> Optional.of(new AuthPrincipal("alice", 1L)),
+                        userId -> Set.of("USER_READ")),
                 new AuthProperties().getJwt());
         RequiredPermissionAuthorizationFilter permissionFilter =
                 newFilter(AnnotatedController.class, "read", "PERM_USER_READ");
@@ -137,13 +141,7 @@ class RequiredPermissionAuthorizationFilterTest {
         }
     }
 
-    private static class StubTokenService implements com.ping.auth.core.TokenService {
-
-        private final String authority;
-
-        StubTokenService(String authority) {
-            this.authority = authority;
-        }
+    private static class StubTokenService implements TokenService {
 
         @Override
         public String issue(AuthPrincipal principal) {
@@ -152,7 +150,7 @@ class RequiredPermissionAuthorizationFilterTest {
 
         @Override
         public AuthPrincipal verify(String token) {
-            return new AuthPrincipal("alice", Set.of(authority));
+            return new AuthPrincipal("1", 1L);
         }
     }
 }

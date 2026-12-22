@@ -51,6 +51,8 @@ LAYOUT
         Configuration properties and auto-configuration.
     src/main/java/com/ping/auth/jwt
         JWT token issuance and validation.
+    src/main/java/com/ping/auth/mybatis
+        MyBatis RBAC lookups for current user state and permissions.
     src/main/java/com/ping/auth/security
         Spring Security filter chain, bearer token filter,
         and @RequiredPermission authorization.
@@ -70,7 +72,6 @@ CONFIGURATION
         jwt:
           header: Authorization
           prefix: "Bearer "
-          claim: authorities
 
 
 DATABASE
@@ -78,11 +79,15 @@ DATABASE
 
     sql/rbac.sql contains the MySQL 8.0.16+ single-tenant RBAC schema.
     It includes users, roles, permissions, and assignments.
-    JWT contract:
-      sub   = sys_user.id as text
-      roles = ROLE_ + sys_role.code
-      perms = PERM_ + sys_permission.code
-      tv    = sys_user.token_version
+    sql/example.insert.sql provides sample data.
+    JWT carries identity only, never roles or permissions:
+      sub = sys_user.id as text
+      tv  = sys_user.token_version
+    On each request, the token signature and issuer are verified, then
+    sys_user is queried to confirm the account is still active and the
+    token version still matches. Effective permissions are loaded from
+    sys_user_role -> sys_role -> sys_role_permission -> sys_permission
+    for enabled roles and permissions, and exposed as PERM_ + code.
 
 
 PERMISSION CHECKS
@@ -90,5 +95,6 @@ PERMISSION CHECKS
 
     Annotate a Spring MVC controller class or method with
     @RequiredPermission("PERM_USER_READ"). The authorization filter
-    checks the matching GrantedAuthority against the token authorities
-    and returns 403 when missing.
+    checks the matching GrantedAuthority populated from the database
+    on that request and returns 403 when missing. Revoking a permission
+    takes effect immediately without reissuing the token.
