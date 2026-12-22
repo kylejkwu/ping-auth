@@ -209,6 +209,84 @@ class MethodSecurityH2IntegrationTest {
         }
     }
 
+    @Test
+    void allowsRequiredPermissionWhenBothRoleAndPermissionMatch() throws Exception {
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/required/reader-users")
+                        .header("Authorization", "Bearer " + readerToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string("reader-users")));
+    }
+
+    @Test
+    void deniesRequiredPermissionWhenRoleMatchesButPermissionDoesNot() throws Exception {
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/required/reader-admin-access")
+                        .header("Authorization", "Bearer " + readerToken))
+                .andExpect(status().isForbidden()));
+    }
+
+    @Test
+    void deniesRequiredPermissionWhenPermissionMatchesButRoleDoesNot() throws Exception {
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/required/admin-users")
+                        .header("Authorization", "Bearer " + readerToken))
+                .andExpect(status().isForbidden()));
+    }
+
+    @Test
+    void deniesRequiredPermissionWhenBothEmpty() throws Exception {
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/required/empty")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isForbidden()));
+    }
+
+    @Test
+    void deniesRequiredPermissionWhenRolesEmpty() throws Exception {
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/required/roles-empty")
+                        .header("Authorization", "Bearer " + readerToken))
+                .andExpect(status().isForbidden()));
+    }
+
+    @Test
+    void deniesRequiredPermissionWhenPermsEmpty() throws Exception {
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/required/perms-empty")
+                        .header("Authorization", "Bearer " + readerToken))
+                .andExpect(status().isForbidden()));
+    }
+
+    @Test
+    void deniesRequiredPermissionWhenPersistedPermissionIsRevoked() throws Exception {
+        execute("DELETE FROM sys_role_permission WHERE role_id = 1 AND permission_id = 1");
+        try {
+            performWithMockMvc(mockMvc -> mockMvc.perform(get("/required/reader-users")
+                            .header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isForbidden()));
+        } finally {
+            execute("INSERT INTO sys_role_permission (role_id, permission_id) VALUES (1, 1)");
+        }
+    }
+
+    @Test
+    void allowsClassLevelRequiredPermission() throws Exception {
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/required/class-level")
+                        .header("Authorization", "Bearer " + readerToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string("class-level")));
+    }
+
+    @Test
+    void deniesClassLevelRequiredPermissionForAdmin() throws Exception {
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/required/class-level")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isForbidden()));
+    }
+
+    @Test
+    void allowsMethodLevelRequiredPermissionToOverrideClassLevel() throws Exception {
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/required/class-level/override")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string("override")));
+    }
+
     @FunctionalInterface
     private interface MockMvcAction {
         void perform(MockMvc mockMvc) throws Exception;
@@ -218,6 +296,7 @@ class MethodSecurityH2IntegrationTest {
         new WebApplicationContextRunner()
                 .withPropertyValues("ping.auth.secret=" + SECRET)
                 .withUserConfiguration(TestControllerConfiguration.class)
+                .withUserConfiguration(TestControllerConfiguration.ClassLevelControllerConfiguration.class)
                 .withBean(SqlSessionFactory.class, () -> sqlSessionFactory)
                 .withConfiguration(AutoConfigurations.of(
                         WebMvcAutoConfiguration.class,
@@ -307,6 +386,62 @@ class MethodSecurityH2IntegrationTest {
             @GetMapping("/jsr250-reader")
             String readJsr250Reader() {
                 return "jsr250-reader";
+            }
+
+            @RequiredPermission(roles = {"READER"}, perms = {"USER_READ"})
+            @GetMapping("/required/reader-users")
+            String readRequiredReaderUsers() {
+                return "reader-users";
+            }
+
+            @RequiredPermission(roles = {"READER"}, perms = {"ADMIN_ACCESS"})
+            @GetMapping("/required/reader-admin-access")
+            String readRequiredReaderAdminAccess() {
+                return "reader-admin-access";
+            }
+
+            @RequiredPermission(roles = {"ADMIN"}, perms = {"USER_READ"})
+            @GetMapping("/required/admin-users")
+            String readRequiredAdminUsers() {
+                return "admin-users";
+            }
+
+            @RequiredPermission(roles = {}, perms = {})
+            @GetMapping("/required/empty")
+            String readRequiredEmpty() {
+                return "empty";
+            }
+
+            @RequiredPermission(roles = {}, perms = {"USER_READ"})
+            @GetMapping("/required/roles-empty")
+            String readRequiredRolesEmpty() {
+                return "roles-empty";
+            }
+
+            @RequiredPermission(roles = {"READER"}, perms = {})
+            @GetMapping("/required/perms-empty")
+            String readRequiredPermsEmpty() {
+                return "perms-empty";
+            }
+        }
+
+        @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
+        static class ClassLevelControllerConfiguration {
+
+            @RestController
+            @RequiredPermission(roles = {"READER"}, perms = {"USER_READ"})
+            static class ClassLevelController {
+
+                @GetMapping("/required/class-level")
+                String readClassLevel() {
+                    return "class-level";
+                }
+
+                @RequiredPermission(roles = {"ADMIN"}, perms = {"ADMIN_ACCESS"})
+                @GetMapping("/required/class-level/override")
+                String readOverride() {
+                    return "override";
+                }
             }
         }
     }

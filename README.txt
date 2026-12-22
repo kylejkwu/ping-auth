@@ -104,6 +104,12 @@ PERMISSION AND ROLE CHECKS
         @Secured("ROLE_ADMIN")
         @RolesAllowed("ADMIN")
 
+    @RequiredPermission(roles = {"READER"}, perms = {"USER_READ"})
+    is also available. It is enforced by a Spring Security
+    AuthorizationManager method interceptor. Both roles and perms must
+    be non-empty and every listed code must match the authorities loaded
+    from the database; otherwise access is denied.
+
     Authorities are loaded from the database on each request, so
     revoking a permission or disabling a role takes effect immediately
     without reissuing the token.
