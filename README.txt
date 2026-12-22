@@ -12,6 +12,22 @@ BUILD
     mvn clean install
 
 
+DEVELOPMENT
+-----------
+
+    This project follows TDD (test-driven development).
+    Write a failing test first, implement the smallest change
+    to make it pass, then refactor while keeping tests green.
+    Run the full suite with:
+
+        mvn test
+
+    Authorization and request model tests:
+
+        src/test/java/com/ping/auth/model/AuthPrincipalTest.java
+        src/test/java/com/ping/auth/model/AuthRequestTest.java
+
+
 USE
 ---
 
@@ -36,7 +52,8 @@ LAYOUT
     src/main/java/com/ping/auth/jwt
         JWT token issuance and validation.
     src/main/java/com/ping/auth/security
-        Spring Security filter chain and bearer token filter.
+        Spring Security filter chain, bearer token filter,
+        and @RequiredPermission authorization.
     sql
         Generic RBAC database schema.
 
@@ -66,3 +83,12 @@ DATABASE
       roles = ROLE_ + sys_role.code
       perms = PERM_ + sys_permission.code
       tv    = sys_user.token_version
+
+
+PERMISSION CHECKS
+-----------------
+
+    Annotate a Spring MVC controller class or method with
+    @RequiredPermission("PERM_USER_READ"). The authorization filter
+    checks the matching GrantedAuthority against the token authorities
+    and returns 403 when missing.

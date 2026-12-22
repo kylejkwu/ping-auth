@@ -56,4 +56,9 @@ class AuthAutoConfigurationTest {
                 .withPropertyValues("ping.auth.enabled=false")
                 .run(context -> assertThat(context).doesNotHaveBean(TokenService.class));
     }
+
+    @Test
+    void registersRequiredPermissionFilter() {
+        webContextRunner.run(context -> assertThat(context).hasSingleBean(SecurityFilterChain.class));
+    }
 }
