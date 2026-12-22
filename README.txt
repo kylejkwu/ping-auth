@@ -52,10 +52,9 @@ LAYOUT
     src/main/java/com/ping/auth/jwt
         JWT token issuance and validation.
     src/main/java/com/ping/auth/mybatis
-        MyBatis RBAC lookups for current user state and permissions.
+        MyBatis RBAC mapper and lookups for current user state, permissions, and roles.
     src/main/java/com/ping/auth/security
-        Spring Security filter chain, bearer token filter,
-        and @RequiredPermission authorization.
+        Spring Security filter chain and bearer token filter.
     sql
         Generic RBAC database schema.
 
@@ -88,13 +87,23 @@ DATABASE
     token version still matches. Effective permissions are loaded from
     sys_user_role -> sys_role -> sys_role_permission -> sys_permission
     for enabled roles and permissions, and exposed as PERM_ + code.
+    Enabled roles are loaded from sys_user_role -> sys_role and exposed
+    as ROLE_ + code.
+    Mapper XML lives in src/main/resources/mapper/RbacMapper.xml.
 
 
-PERMISSION CHECKS
------------------
+PERMISSION AND ROLE CHECKS
+--------------------------
 
-    Annotate a Spring MVC controller class or method with
-    @RequiredPermission("PERM_USER_READ"). The authorization filter
-    checks the matching GrantedAuthority populated from the database
-    on that request and returns 403 when missing. Revoking a permission
-    takes effect immediately without reissuing the token.
+    Method security is enabled automatically. Use Spring Security
+    annotations on controller methods or classes:
+
+        @PreAuthorize("hasAuthority('PERM_USER_READ')")
+        @PreAuthorize("hasRole('ADMIN')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'READER')")
+        @Secured("ROLE_ADMIN")
+        @RolesAllowed("ADMIN")
+
+    Authorities are loaded from the database on each request, so
+    revoking a permission or disabling a role takes effect immediately
+    without reissuing the token.

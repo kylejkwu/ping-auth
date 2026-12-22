@@ -4,11 +4,13 @@ import java.util.Optional;
 import java.util.Set;
 
 import com.ping.auth.config.AuthProperties;
+import com.ping.auth.core.GrantedAuthoritiesResolver;
 import com.ping.auth.core.TokenService;
 import com.ping.auth.exception.TokenException;
 import com.ping.auth.jwt.JwtTokenValidator;
 import com.ping.auth.model.AuthPrincipal;
 import jakarta.servlet.FilterChain;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -29,11 +31,11 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    void loadsCurrentPermissionsFromDatabase() throws Exception {
+    void loadsCurrentPermissionsAndRolesFromDatabase() throws Exception {
         StubTokenService tokenService = new StubTokenService(true, "1", 1L);
         JwtAuthenticationFilter filter = new JwtAuthenticationFilter(
                 new JwtTokenValidator(tokenService, userId -> Optional.of(new AuthPrincipal("alice", 1L)),
-                        userId -> Set.of("USER_READ")),
+                        userId -> Set.of("PERM_USER_READ", "ROLE_READER")),
                 new AuthProperties().getJwt());
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Authorization", "Bearer valid-token");
@@ -46,7 +48,7 @@ class JwtAuthenticationFilterTest {
         assertThat(authentication).isNotNull();
         assertThat(authentication.getName()).isEqualTo("1");
         assertThat(authentication.getAuthorities()).extracting(Object::toString)
-                .containsExactly("PERM_USER_READ");
+                .containsExactlyInAnyOrder("PERM_USER_READ", "ROLE_READER");
         verify(chain).doFilter(request, response);
     }
 
@@ -55,7 +57,7 @@ class JwtAuthenticationFilterTest {
         StubTokenService tokenService = new StubTokenService(false, "1", 1L);
         JwtAuthenticationFilter filter = new JwtAuthenticationFilter(
                 new JwtTokenValidator(tokenService, userId -> Optional.of(new AuthPrincipal("alice", 1L)),
-                        userId -> Set.of("USER_READ")),
+                        (GrantedAuthoritiesResolver) userId -> Set.of("PERM_USER_READ", "ROLE_READER")),
                 new AuthProperties().getJwt());
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Authorization", "Bearer invalid-token");
@@ -74,7 +76,7 @@ class JwtAuthenticationFilterTest {
         StubTokenService tokenService = new StubTokenService(true, "1", 1L);
         JwtAuthenticationFilter filter = new JwtAuthenticationFilter(
                 new JwtTokenValidator(tokenService, userId -> Optional.of(new AuthPrincipal("alice", 2L)),
-                        userId -> Set.of("USER_READ")),
+                        (GrantedAuthoritiesResolver) userId -> Set.of("PERM_USER_READ")),
                 new AuthProperties().getJwt());
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Authorization", "Bearer stale-token");

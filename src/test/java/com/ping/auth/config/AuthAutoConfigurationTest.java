@@ -10,7 +10,7 @@ import com.ping.auth.core.TokenService;
 import com.ping.auth.security.JwtAuthenticationFilter;
 import com.ping.auth.jwt.JwtTokenValidator;
 import org.springframework.security.web.SecurityFilterChain;
-import com.ping.auth.core.PermissionResolver;
+import com.ping.auth.core.GrantedAuthoritiesResolver;
 import com.ping.auth.core.UserLookupService;
 import java.util.Optional;
 import java.util.Set;
@@ -62,11 +62,6 @@ class AuthAutoConfigurationTest {
                 .run(context -> assertThat(context).doesNotHaveBean(TokenService.class));
     }
 
-    @Test
-    void registersRequiredPermissionFilter() {
-        webContextRunner.run(context -> assertThat(context).hasSingleBean(SecurityFilterChain.class));
-    }
-
     @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
     static class TestDatabaseConfiguration {
 
@@ -76,8 +71,8 @@ class AuthAutoConfigurationTest {
         }
 
         @org.springframework.context.annotation.Bean
-        PermissionResolver permissionResolver() {
-            return userId -> Set.of("USER_READ");
+        GrantedAuthoritiesResolver grantedAuthoritiesResolver() {
+            return userId -> Set.of("PERM_USER_READ", "ROLE_READER");
         }
     }
 }

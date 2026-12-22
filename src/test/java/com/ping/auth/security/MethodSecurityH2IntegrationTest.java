@@ -10,11 +10,13 @@ import java.sql.DriverManager;
 import java.sql.Statement;
 import java.util.Base64;
 
-import com.ping.auth.config.AuthAutoConfiguration;
 import com.ping.auth.config.AuthProperties;
+import com.ping.auth.config.PingMethodSecurityAutoConfiguration;
 import com.ping.auth.config.PingWebSecurityAutoConfiguration;
+import com.ping.auth.config.RbacMapperAutoConfiguration;
 import com.ping.auth.jwt.JwtTokenService;
 import com.ping.auth.model.AuthPrincipal;
+import jakarta.annotation.security.RolesAllowed;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
 import org.apache.ibatis.mapping.Environment;
@@ -25,12 +27,14 @@ import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration;
+import com.ping.auth.config.AuthAutoConfiguration;
+import org.springframework.boot.autoconfigure.context.ConfigurationPropertiesAutoConfiguration;
 import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration;
 import org.springframework.boot.autoconfigure.security.servlet.SecurityFilterAutoConfiguration;
 import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
-import org.springframework.context.annotation.Bean;
+import org.springframework.security.access.annotation.Secured;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -43,7 +47,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-class RequiredPermissionH2IntegrationTest {
+class MethodSecurityH2IntegrationTest {
 
     private static final String JDBC_URL = "jdbc:h2:mem:required_permission_test;DB_CLOSE_DELAY=-1";
     private static final String SECRET = Base64.getEncoder().encodeToString(
@@ -88,49 +92,98 @@ class RequiredPermissionH2IntegrationTest {
 
     @Test
     void allowsGrantedPermissionFromH2() throws Exception {
-        MockMvc mockMvc = buildMockMvc();
-        mockMvc.perform(get("/users").header("Authorization", "Bearer " + readerToken))
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/users").header("Authorization", "Bearer " + readerToken))
                 .andExpect(status().isOk())
-                .andExpect(content().string("users-read"));
+                .andExpect(content().string("users-read")));
     }
 
     @Test
     void deniesMissingPermissionFromH2() throws Exception {
-        MockMvc mockMvc = buildMockMvc();
-        mockMvc.perform(post("/users").header("Authorization", "Bearer " + readerToken))
-                .andExpect(status().isForbidden());
+        performWithMockMvc(mockMvc -> mockMvc.perform(post("/users").header("Authorization", "Bearer " + readerToken))
+                .andExpect(status().isForbidden()));
     }
 
     @Test
     void allowsAdminPermissionLoadedFromH2() throws Exception {
-        MockMvc mockMvc = buildMockMvc();
-        mockMvc.perform(get("/admin").header("Authorization", "Bearer " + adminToken))
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/admin").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(content().string("admin-read"));
+                .andExpect(content().string("admin-read")));
     }
 
     @Test
     void rejectsMissingToken() throws Exception {
-        MockMvc mockMvc = buildMockMvc();
-        mockMvc.perform(get("/users"))
-                .andExpect(status().isUnauthorized());
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/users"))
+                .andExpect(status().isUnauthorized()));
     }
 
     @Test
     void rejectsInvalidToken() throws Exception {
-        MockMvc mockMvc = buildMockMvc();
-        mockMvc.perform(get("/users").header("Authorization", "Bearer not-a-valid-jwt"))
-                .andExpect(status().isUnauthorized());
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/users").header("Authorization", "Bearer not-a-valid-jwt"))
+                .andExpect(status().isUnauthorized()));
     }
 
     @Test
     void deniesRevokedPermissionWithoutReissuingToken() throws Exception {
         execute("DELETE FROM sys_role_permission WHERE role_id = 1 AND permission_id = 1");
         try {
-            buildMockMvc().perform(get("/users").header("Authorization", "Bearer " + readerToken))
-                    .andExpect(status().isForbidden());
+            performWithMockMvc(mockMvc -> mockMvc.perform(get("/users").header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isForbidden()));
         } finally {
             execute("INSERT INTO sys_role_permission (role_id, permission_id) VALUES (1, 1)");
+        }
+    }
+
+    @Test
+    void allowsRoleFromDatabase() throws Exception {
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/reader").header("Authorization", "Bearer " + readerToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string("reader-area")));
+    }
+
+    @Test
+    void deniesMissingRoleFromDatabase() throws Exception {
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/reader").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isForbidden()));
+    }
+
+    @Test
+    void allowsSecuredAnnotationRoleFromDatabase() throws Exception {
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/secured-admin").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string("secured-admin")));
+    }
+
+    @Test
+    void deniesSecuredAnnotationRoleForReader() throws Exception {
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/secured-admin").header("Authorization", "Bearer " + readerToken))
+                .andExpect(status().isForbidden()));
+    }
+
+    @Test
+    void allowsRolesAllowedAnnotationRoleFromDatabase() throws Exception {
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/jsr250-reader").header("Authorization", "Bearer " + readerToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string("jsr250-reader")));
+    }
+
+    @Test
+    void deniesRolesAllowedAnnotationRoleForAdmin() throws Exception {
+        performWithMockMvc(mockMvc -> mockMvc.perform(get("/jsr250-reader").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isForbidden()));
+    }
+
+    @Test
+    void deniesRevokedRoleWithoutReissuingToken() throws Exception {
+        execute("UPDATE sys_role SET enabled = FALSE WHERE id = 1");
+        try {
+            performWithMockMvc(mockMvc -> {
+                mockMvc.perform(get("/reader").header("Authorization", "Bearer " + readerToken))
+                        .andExpect(status().isForbidden());
+                mockMvc.perform(get("/users").header("Authorization", "Bearer " + readerToken))
+                        .andExpect(status().isForbidden());
+            });
+        } finally {
+            execute("UPDATE sys_role SET enabled = TRUE WHERE id = 1");
         }
     }
 
@@ -138,8 +191,8 @@ class RequiredPermissionH2IntegrationTest {
     void rejectsTokenWhenUserIsDisabled() throws Exception {
         execute("UPDATE sys_user SET enabled = FALSE WHERE id = 1");
         try {
-            buildMockMvc().perform(get("/users").header("Authorization", "Bearer " + readerToken))
-                    .andExpect(status().isUnauthorized());
+            performWithMockMvc(mockMvc -> mockMvc.perform(get("/users").header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isUnauthorized()));
         } finally {
             execute("UPDATE sys_user SET enabled = TRUE WHERE id = 1");
         }
@@ -149,34 +202,39 @@ class RequiredPermissionH2IntegrationTest {
     void rejectsTokenAfterTokenVersionChange() throws Exception {
         execute("UPDATE sys_user SET token_version = 2 WHERE id = 1");
         try {
-            buildMockMvc().perform(get("/users").header("Authorization", "Bearer " + readerToken))
-                    .andExpect(status().isUnauthorized());
+            performWithMockMvc(mockMvc -> mockMvc.perform(get("/users").header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isUnauthorized()));
         } finally {
             execute("UPDATE sys_user SET token_version = 1 WHERE id = 1");
         }
     }
 
-    private static MockMvc buildMockMvc() {
-        MockMvc[] holder = new MockMvc[1];
+    @FunctionalInterface
+    private interface MockMvcAction {
+        void perform(MockMvc mockMvc) throws Exception;
+    }
+
+    private static void performWithMockMvc(MockMvcAction action) throws Exception {
         new WebApplicationContextRunner()
                 .withPropertyValues("ping.auth.secret=" + SECRET)
-                .withUserConfiguration(TestSqlSessionFactoryConfiguration.class)
                 .withUserConfiguration(TestControllerConfiguration.class)
+                .withBean(SqlSessionFactory.class, () -> sqlSessionFactory)
                 .withConfiguration(AutoConfigurations.of(
-                        MessageSourceAutoConfiguration.class,
                         WebMvcAutoConfiguration.class,
                         AuthAutoConfiguration.class,
+                        RbacMapperAutoConfiguration.class,
                         PingWebSecurityAutoConfiguration.class,
+                        PingMethodSecurityAutoConfiguration.class,
                         SecurityAutoConfiguration.class,
                         SecurityFilterAutoConfiguration.class))
                 .run(context -> {
                     ConfigurableWebApplicationContext webContext = context.getSourceApplicationContext(
                             ConfigurableWebApplicationContext.class);
-                    holder[0] = MockMvcBuilders.webAppContextSetup(webContext)
+                    MockMvc mockMvc = MockMvcBuilders.webAppContextSetup(webContext)
                             .addFilters(webContext.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class))
                             .build();
+                    action.perform(mockMvc);
                 });
-        return holder[0];
     }
 
     private static SqlSessionFactory createSqlSessionFactory() {
@@ -184,10 +242,10 @@ class RequiredPermissionH2IntegrationTest {
         Environment environment = new Environment("test", new JdbcTransactionFactory(), dataSource);
         org.apache.ibatis.session.Configuration configuration =
                 new org.apache.ibatis.session.Configuration(environment);
-        try (InputStream inputStream = RequiredPermissionH2IntegrationTest.class.getClassLoader()
-                .getResourceAsStream("com/ping/auth/mybatis/RbacMapper.xml")) {
+        try (InputStream inputStream = MethodSecurityH2IntegrationTest.class.getClassLoader()
+                .getResourceAsStream("mapper/RbacMapper.xml")) {
             XMLMapperBuilder builder = new XMLMapperBuilder(
-                    inputStream, configuration, "com/ping/auth/mybatis/RbacMapper.xml",
+                    inputStream, configuration, "mapper/RbacMapper.xml",
                     configuration.getSqlFragments());
             builder.parse();
         } catch (IOException ex) {
@@ -210,36 +268,45 @@ class RequiredPermissionH2IntegrationTest {
     }
 
     @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
-    static class TestSqlSessionFactoryConfiguration {
-
-        @Bean
-        SqlSessionFactory sqlSessionFactory() {
-            return sqlSessionFactory;
-        }
-    }
-
-    @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
     static class TestControllerConfiguration {
 
         @RestController
         static class TestController {
 
-            @RequiredPermission("PERM_USER_READ")
+            @PreAuthorize("hasAuthority('PERM_USER_READ')")
             @GetMapping("/users")
             String readUsers() {
                 return "users-read";
             }
 
-            @RequiredPermission("PERM_USER_WRITE")
+            @PreAuthorize("hasAuthority('PERM_USER_WRITE')")
             @PostMapping("/users")
             String writeUsers() {
                 return "users-write";
             }
 
-            @RequiredPermission("PERM_ADMIN_ACCESS")
+            @PreAuthorize("hasRole('ADMIN')")
             @GetMapping("/admin")
             String readAdmin() {
                 return "admin-read";
+            }
+
+            @PreAuthorize("hasAnyRole('READER')")
+            @GetMapping("/reader")
+            String readReader() {
+                return "reader-area";
+            }
+
+            @Secured("ROLE_ADMIN")
+            @GetMapping("/secured-admin")
+            String readSecuredAdmin() {
+                return "secured-admin";
+            }
+
+            @RolesAllowed("READER")
+            @GetMapping("/jsr250-reader")
+            String readJsr250Reader() {
+                return "jsr250-reader";
             }
         }
     }

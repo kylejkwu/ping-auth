@@ -1,6 +1,6 @@
 package com.ping.auth.jwt;
 
-import com.ping.auth.core.PermissionResolver;
+import com.ping.auth.core.GrantedAuthoritiesResolver;
 import com.ping.auth.core.TokenService;
 import com.ping.auth.core.UserLookupService;
 import com.ping.auth.exception.TokenException;
@@ -11,20 +11,20 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 /**
  * Validates a token against the current database account state and loads
- * effective permissions into the security context.
+ * effective permissions and roles into the security context.
  */
 public class JwtTokenValidator {
 
     private final TokenService tokenService;
     private final UserLookupService userLookupService;
-    private final PermissionResolver permissionResolver;
+    private final GrantedAuthoritiesResolver grantedAuthoritiesResolver;
 
     public JwtTokenValidator(TokenService tokenService,
                              UserLookupService userLookupService,
-                             PermissionResolver permissionResolver) {
+                             GrantedAuthoritiesResolver grantedAuthoritiesResolver) {
         this.tokenService = tokenService;
         this.userLookupService = userLookupService;
-        this.permissionResolver = permissionResolver;
+        this.grantedAuthoritiesResolver = grantedAuthoritiesResolver;
     }
 
     public void authenticate(String token) {
@@ -41,8 +41,7 @@ public class JwtTokenValidator {
                 || !principal.tokenVersion().equals(currentUser.tokenVersion())) {
             throw new TokenException("Invalid authentication token");
         }
-        var authorities = permissionResolver.resolvePermissions(userId).stream()
-                .map(permission -> "PERM_" + permission)
+        var authorities = grantedAuthoritiesResolver.resolveAuthorities(userId).stream()
                 .map(SimpleGrantedAuthority::new)
                 .toList();
         SecurityContextHolder.getContext().setAuthentication(
