@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Import;
 /**
  * Registers the Servlet security filter chain when Spring Security is available.
  */
-@AutoConfiguration(after = {SecurityAutoConfiguration.class, AuthAutoConfiguration.class})
+@AutoConfiguration(before = SecurityAutoConfiguration.class, after = AuthAutoConfiguration.class)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @ConditionalOnProperty(prefix = "ping.auth", name = "enabled", havingValue = "true", matchIfMissing = true)
 @Import(PingSecurityFilterChainConfiguration.class)
