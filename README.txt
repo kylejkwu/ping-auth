@@ -37,6 +37,8 @@ LAYOUT
         JWT token issuance and validation.
     src/main/java/com/ping/auth/security
         Spring Security filter chain and bearer token filter.
+    sql
+        Generic RBAC database schema.
 
 
 CONFIGURATION
@@ -52,3 +54,15 @@ CONFIGURATION
           header: Authorization
           prefix: "Bearer "
           claim: authorities
+
+
+DATABASE
+--------
+
+    sql/rbac.sql contains the MySQL 8.0.16+ single-tenant RBAC schema.
+    It includes users, roles, permissions, and assignments.
+    JWT contract:
+      sub   = sys_user.id as text
+      roles = ROLE_ + sys_role.code
+      perms = PERM_ + sys_permission.code
+      tv    = sys_user.token_version

@@ -17,3 +17,10 @@ Package layout:
     config     properties and auto-configuration
     jwt        JWT token issuance and validation
     security   Spring Security filter chain and bearer token filter
+
+Database schema:
+    sql/rbac.sql  MySQL 8.0.16+ single-tenant RBAC schema with users,
+                  roles, permissions, and assignments.
+                  Role codes start with ROLE_; permission codes start
+                  with PERM_ so they map directly to GrantedAuthority.
+                  JWT sub is sys_user.id as text.
