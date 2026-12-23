@@ -1,7 +1,6 @@
 package com.ping.auth.security;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -9,25 +8,20 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
 import java.util.Base64;
+import java.util.List;
 
-import com.ping.auth.config.AuthProperties;
-import com.ping.auth.config.PingMethodSecurityAutoConfiguration;
-import com.ping.auth.config.PingWebSecurityAutoConfiguration;
 import com.ping.auth.config.RbacMapperAutoConfiguration;
 import com.ping.auth.jwt.JwtTokenService;
 import com.ping.auth.model.AuthPrincipal;
+import com.ping.auth.mybatis.RbacMapper;
 import jakarta.annotation.security.RolesAllowed;
-import org.apache.ibatis.builder.xml.XMLMapperBuilder;
-import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
-import org.apache.ibatis.mapping.Environment;
-import org.apache.ibatis.session.Configuration;
-import org.apache.ibatis.session.SqlSessionFactory;
-import org.apache.ibatis.session.SqlSessionFactoryBuilder;
-import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import com.ping.auth.config.AuthAutoConfiguration;
+import com.ping.auth.config.AuthProperties;
+import com.ping.auth.config.PingMethodSecurityAutoConfiguration;
+import com.ping.auth.config.PingWebSecurityAutoConfiguration;
 import org.springframework.boot.autoconfigure.context.ConfigurationPropertiesAutoConfiguration;
 import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration;
 import org.springframework.boot.autoconfigure.security.servlet.SecurityFilterAutoConfiguration;
@@ -55,7 +49,7 @@ class MethodSecurityH2IntegrationTest {
 
     private static String readerToken;
     private static String adminToken;
-    private static SqlSessionFactory sqlSessionFactory;
+    private static JdbcRbacMapper rbacMapper;
 
     @BeforeAll
     static void seedH2AndIssueTokens() throws Exception {
@@ -84,7 +78,7 @@ class MethodSecurityH2IntegrationTest {
             }
         }
 
-        sqlSessionFactory = createSqlSessionFactory();
+        rbacMapper = new JdbcRbacMapper(JDBC_URL);
         JwtTokenService tokenService = new JwtTokenService(testProperties());
         readerToken = tokenService.issue(new AuthPrincipal("1", 1L));
         adminToken = tokenService.issue(new AuthPrincipal("2", 1L));
@@ -297,7 +291,7 @@ class MethodSecurityH2IntegrationTest {
                 .withPropertyValues("ping.auth.secret=" + SECRET)
                 .withUserConfiguration(TestControllerConfiguration.class)
                 .withUserConfiguration(TestControllerConfiguration.ClassLevelControllerConfiguration.class)
-                .withBean(SqlSessionFactory.class, () -> sqlSessionFactory)
+                .withBean(RbacMapper.class, () -> rbacMapper)
                 .withConfiguration(AutoConfigurations.of(
                         WebMvcAutoConfiguration.class,
                         AuthAutoConfiguration.class,
@@ -316,27 +310,60 @@ class MethodSecurityH2IntegrationTest {
                 });
     }
 
-    private static SqlSessionFactory createSqlSessionFactory() {
-        UnpooledDataSource dataSource = new UnpooledDataSource("org.h2.Driver", JDBC_URL, "sa", "");
-        Environment environment = new Environment("test", new JdbcTransactionFactory(), dataSource);
-        org.apache.ibatis.session.Configuration configuration =
-                new org.apache.ibatis.session.Configuration(environment);
-        try (InputStream inputStream = MethodSecurityH2IntegrationTest.class.getClassLoader()
-                .getResourceAsStream("mapper/RbacMapper.xml")) {
-            XMLMapperBuilder builder = new XMLMapperBuilder(
-                    inputStream, configuration, "mapper/RbacMapper.xml",
-                    configuration.getSqlFragments());
-            builder.parse();
-        } catch (IOException ex) {
-            throw new IllegalStateException("Failed to load RbacMapper.xml", ex);
-        }
-        return new SqlSessionFactoryBuilder().build(configuration);
-    }
-
     private static void execute(String sql) throws Exception {
         try (Connection connection = DriverManager.getConnection(JDBC_URL, "sa", "");
              Statement statement = connection.createStatement()) {
             statement.execute(sql);
+        }
+    }
+
+    private static class JdbcRbacMapper implements RbacMapper {
+
+        private final String jdbcUrl;
+
+        JdbcRbacMapper(String jdbcUrl) {
+            this.jdbcUrl = jdbcUrl;
+        }
+
+        @Override
+        public String findActiveUserTokenVersion(long userId) {
+            return queryOne("SELECT CAST(token_version AS CHAR) FROM sys_user "
+                    + "WHERE id = " + userId + " AND enabled = TRUE");
+        }
+
+        @Override
+        public List<String> findUserPermissionCodes(long userId) {
+            return queryList("SELECT DISTINCT p.code FROM sys_user_role ur "
+                    + "JOIN sys_role r ON r.id = ur.role_id "
+                    + "JOIN sys_role_permission rp ON rp.role_id = r.id "
+                    + "JOIN sys_permission p ON p.id = rp.permission_id "
+                    + "WHERE ur.user_id = " + userId + " AND r.enabled = TRUE AND p.enabled = TRUE");
+        }
+
+        @Override
+        public List<String> findUserRoleCodes(long userId) {
+            return queryList("SELECT DISTINCT r.code FROM sys_user_role ur "
+                    + "JOIN sys_role r ON r.id = ur.role_id "
+                    + "WHERE ur.user_id = " + userId + " AND r.enabled = TRUE");
+        }
+
+        private String queryOne(String sql) {
+            List<String> rows = queryList(sql);
+            return rows.isEmpty() ? null : rows.get(0);
+        }
+
+        private List<String> queryList(String sql) {
+            try (Connection connection = DriverManager.getConnection(jdbcUrl, "sa", "");
+                 var statement = connection.createStatement();
+                 var resultSet = statement.executeQuery(sql)) {
+                java.util.ArrayList<String> rows = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    rows.add(resultSet.getString(1));
+                }
+                return rows;
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
         }
     }
 

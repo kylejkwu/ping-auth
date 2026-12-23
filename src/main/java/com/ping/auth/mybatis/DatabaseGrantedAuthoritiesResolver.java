@@ -1,13 +1,12 @@
 package com.ping.auth.mybatis;
 
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Set;
 
 import com.ping.auth.core.GrantedAuthoritiesResolver;
 
 /**
- * MyBatis-backed lookup of currently effective permission and role authorities.
+ * Reads effective roles and permissions through the host-provided RbacMapper.
  */
 public class DatabaseGrantedAuthoritiesResolver implements GrantedAuthoritiesResolver {
 

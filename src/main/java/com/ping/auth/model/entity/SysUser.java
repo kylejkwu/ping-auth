@@ -1,49 +1,24 @@
 package com.ping.auth.model.entity;
 
-public class SysUser {
-    private Long id;
-    private String username;
-    private String passwordHash;
-    private Integer enabled;
-    private Long tokenVersion;
+public interface SysUser {
 
-    public Long getId() {
-        return id;
-    }
+    Long getId();
 
-    public void setId(Long id) {
-        this.id = id;
-    }
+    void setId(Long id);
 
-    public String getUsername() {
-        return username;
-    }
+    String getUsername();
 
-    public void setUsername(String username) {
-        this.username = username;
-    }
+    void setUsername(String username);
 
-    public String getPasswordHash() {
-        return passwordHash;
-    }
+    String getPasswordHash();
 
-    public void setPasswordHash(String passwordHash) {
-        this.passwordHash = passwordHash;
-    }
+    void setPasswordHash(String passwordHash);
 
-    public Integer getEnabled() {
-        return enabled;
-    }
+    Integer getEnabled();
 
-    public void setEnabled(Integer enabled) {
-        this.enabled = enabled;
-    }
+    void setEnabled(Integer enabled);
 
-    public Long getTokenVersion() {
-        return tokenVersion;
-    }
+    Long getTokenVersion();
 
-    public void setTokenVersion(Long tokenVersion) {
-        this.tokenVersion = tokenVersion;
-    }
+    void setTokenVersion(Long tokenVersion);
 }

@@ -1,23 +1,12 @@
 package com.ping.auth.model.entity;
 
-public class SysUserRole {
-    private Long userId;
-    private Long roleId;
+public interface SysUserRole {
 
-    public Long getUserId() {
-        return userId;
-    }
+    Long getUserId();
 
-    public void setUserId(Long userId) {
-        this.userId = userId;
-    }
+    void setUserId(Long userId);
 
-    public Long getRoleId() {
-        return roleId;
-    }
+    Long getRoleId();
 
-    public void setRoleId(Long roleId) {
-        this.roleId = roleId;
-    }
-
+    void setRoleId(Long roleId);
 }

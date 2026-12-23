@@ -3,6 +3,11 @@ package com.ping.auth.config;
 import com.ping.auth.core.TokenService;
 import com.ping.auth.core.GrantedAuthoritiesResolver;
 import com.ping.auth.core.UserLookupService;
+import com.ping.auth.core.AuthenticationService;
+import com.ping.auth.core.RegistrationService;
+import com.ping.auth.core.RegistrationStore;
+import com.ping.auth.core.SpringSecurityAuthenticationService;
+import com.ping.auth.core.SpringSecurityRegistrationService;
 import com.ping.auth.jwt.JwtTokenService;
 import com.ping.auth.jwt.JwtTokenValidator;
 import com.ping.auth.security.JwtAuthenticationFilter;
@@ -13,14 +18,17 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 /**
  * Auto-configuration entry point for stateless JWT authentication.
  */
-@AutoConfiguration(after = RbacMapperAutoConfiguration.class)
+@AutoConfiguration
 @EnableConfigurationProperties(AuthProperties.class)
 @ConditionalOnProperty(prefix = "ping.auth", name = "enabled", havingValue = "true", matchIfMissing = true)
-@ConditionalOnClass(name = {"org.springframework.security.web.SecurityFilterChain", "org.apache.ibatis.session.SqlSessionFactory"})
+@ConditionalOnClass(name = {"org.springframework.security.web.SecurityFilterChain"})
 public class AuthAutoConfiguration {
 
     @Bean
@@ -30,12 +38,39 @@ public class AuthAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnMissingBean(PasswordEncoder.class)
+    PasswordEncoder passwordEncoder() {
+        return PasswordEncoderFactories.createDelegatingPasswordEncoder();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(AuthenticationService.class)
+    @ConditionalOnBean({UserDetailsService.class, PasswordEncoder.class})
+    AuthenticationService authenticationService(UserDetailsService userDetailsService,
+                                                PasswordEncoder passwordEncoder,
+                                                TokenService tokenService,
+                                                org.springframework.beans.factory.ObjectProvider<RegistrationStore> registrationStore) {
+        return new SpringSecurityAuthenticationService(userDetailsService, passwordEncoder, tokenService,
+                registrationStore.getIfAvailable());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(RegistrationService.class)
+    @ConditionalOnBean(RegistrationStore.class)
+    RegistrationService registrationService(RegistrationStore registrationStore,
+                                            PasswordEncoder passwordEncoder) {
+        return new SpringSecurityRegistrationService(registrationStore, passwordEncoder);
+    }
+
+    @Bean
     @ConditionalOnBean({UserLookupService.class, GrantedAuthoritiesResolver.class})
     @ConditionalOnMissingBean(JwtTokenValidator.class)
     JwtTokenValidator jwtTokenValidator(TokenService tokenService,
                                         UserLookupService userLookupService,
-                                        GrantedAuthoritiesResolver grantedAuthoritiesResolver) {
-        return new JwtTokenValidator(tokenService, userLookupService, grantedAuthoritiesResolver);
+                                        GrantedAuthoritiesResolver grantedAuthoritiesResolver,
+                                        org.springframework.beans.factory.ObjectProvider<UserDetailsService> userDetailsService) {
+        return new JwtTokenValidator(tokenService, userLookupService, grantedAuthoritiesResolver,
+                userDetailsService.getIfAvailable());
     }
 
     @Bean

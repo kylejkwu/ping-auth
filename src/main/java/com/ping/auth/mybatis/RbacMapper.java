@@ -1,7 +1,7 @@
 package com.ping.auth.mybatis;
 
 /**
- * MyBatis mapper contract for RBAC permission lookups.
+ * RBAC mapper contract implemented by the host application.
  */
 public interface RbacMapper {
 

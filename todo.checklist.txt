@@ -1,0 +1,44 @@
+todo.checklist.txt
+==================
+
+Current baseline (done)
+- [x] Minimal RBAC schema: sys_user, sys_role, sys_permission,
+      sys_user_role, sys_role_permission.
+- [x] RbacMapper contract; no MyBatis XML in the jar.
+- [x] Direct RbacMapper bean injection; no SqlSessionFactory usage in services.
+- [x] JWT carries identity only: sub = sys_user.id, tv = sys_user.token_version.
+- [x] Every request checks JWT, active user, and database authorities.
+- [x] Authorities are loaded from DB as ROLE_ + code and PERM_ + code.
+- [x] Spring Security native annotations: @PreAuthorize, @Secured, @RolesAllowed.
+- [x] @RequiredPermission(roles = {}, perms = {}) uses AuthorizationManager.
+- [x] @RequiredPermission semantics: roles AND perms; empty array denies.
+- [x] H2 integration tests cover allow, deny, revocation, and annotation behavior.
+
+Minimal scope next
+- [ ] Decide whether token_version stays in the minimal program.
+      Current purpose: increment sys_user.token_version to invalidate all
+      existing JWTs for one user immediately.
+      If keeping it: issue tokens with the current token_version and document
+      when to increment it.
+      If removing it for a smaller program: remove token_version from
+      sql/rbac.sql, sql/example.insert.sql, SysUser, AuthPrincipal,
+      JwtTokenService, JwtTokenValidator, README.txt,
+      and related tests.
+- [ ] Keep user management out of this jar; only authorization checks belong here.
+- [ ] Keep audit and revoke features out of scope.
+- [ ] Keep roles and permissions out of JWT claims; DB remains the source of truth.
+
+Jar packaging cleanup
+- [x] Convert model.entity POJOs (SysUser, SysRole, SysPermission,
+      SysUserRole, SysRolePermission) to getter/setter contract interfaces
+      with no implementation in the jar.
+- [x] Remove MyBatis XML from the jar; host applications implement RbacMapper.
+- [x] Keep RbacMapperAutoConfiguration dependent on a host RbacMapper bean,
+      never on SqlSessionFactory.
+- [x] Document the host implementation checklist in README.txt.
+- [x] Use H2 only in tests; exclude it from the packaged jar.
+
+Verification before each commit
+- [ ] Run mvn clean test.
+- [ ] Commit with an English message and push to origin main.
+- [ ] Do not stage or commit .openidea/.

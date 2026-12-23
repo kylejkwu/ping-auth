@@ -1,31 +1,16 @@
 package com.ping.auth.model.entity;
 
-public class SysRole {
-    private Long id;
-    private String code;
-    private Integer enabled;
+public interface SysRole {
 
-    public Long getId() {
-        return id;
-    }
+    Long getId();
 
-    public void setId(Long id) {
-        this.id = id;
-    }
+    void setId(Long id);
 
-    public String getCode() {
-        return code;
-    }
+    String getCode();
 
-    public void setCode(String code) {
-        this.code = code;
-    }
+    void setCode(String code);
 
-    public Integer getEnabled() {
-        return enabled;
-    }
+    Integer getEnabled();
 
-    public void setEnabled(Integer enabled) {
-        this.enabled = enabled;
-    }
+    void setEnabled(Integer enabled);
 }

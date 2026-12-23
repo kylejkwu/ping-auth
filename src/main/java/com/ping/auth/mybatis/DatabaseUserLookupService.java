@@ -6,7 +6,7 @@ import com.ping.auth.core.UserLookupService;
 import com.ping.auth.model.AuthPrincipal;
 
 /**
- * MyBatis-backed lookup of the current user account state.
+ * Reads current account state through the host-provided RbacMapper.
  */
 public class DatabaseUserLookupService implements UserLookupService {
 

@@ -12,7 +12,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Reads a bearer token from the configured header and populates the security context.
+ * Reads a bearer token from the configured header on each request and populates the
+ * security context. Authentication is bound to the request, not to an HttpSession,
+ * so no server-side login state is maintained.
  */
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 

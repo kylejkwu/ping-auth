@@ -1,23 +1,12 @@
 package com.ping.auth.model.entity;
 
-public class SysRolePermission {
-    private Long roleId;
-    private Long permissionId;
+public interface SysRolePermission {
 
-    public Long getRoleId() {
-        return roleId;
-    }
+    Long getRoleId();
 
-    public void setRoleId(Long roleId) {
-        this.roleId = roleId;
-    }
+    void setRoleId(Long roleId);
 
-    public Long getPermissionId() {
-        return permissionId;
-    }
+    Long getPermissionId();
 
-    public void setPermissionId(Long permissionId) {
-        this.permissionId = permissionId;
-    }
-
+    void setPermissionId(Long permissionId);
 }
