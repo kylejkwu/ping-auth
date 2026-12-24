@@ -1,4 +1,4 @@
 com.ping.auth.config.AuthAutoConfiguration
-com.ping.auth.config.RbacMapperAutoConfiguration
+com.ping.auth.config.AuthUserStoreAutoConfiguration
 com.ping.auth.config.PingWebSecurityAutoConfiguration
 com.ping.auth.config.PingMethodSecurityAutoConfiguration

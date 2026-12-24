@@ -9,11 +9,13 @@ import java.sql.DriverManager;
 import java.sql.Statement;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 
-import com.ping.auth.config.RbacMapperAutoConfiguration;
+import com.ping.auth.config.AuthUserStoreAutoConfiguration;
 import com.ping.auth.jwt.JwtTokenService;
 import com.ping.auth.model.AuthPrincipal;
-import com.ping.auth.mybatis.RbacMapper;
+import com.ping.auth.mybatis.AuthUserStore;
+import com.ping.auth.mybatis.StoredUser;
 import jakarta.annotation.security.RolesAllowed;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -49,7 +51,7 @@ class MethodSecurityH2IntegrationTest {
 
     private static String readerToken;
     private static String adminToken;
-    private static JdbcRbacMapper rbacMapper;
+    private static JdbcAuthUserStore authUserStore;
 
     @BeforeAll
     static void seedH2AndIssueTokens() throws Exception {
@@ -78,7 +80,7 @@ class MethodSecurityH2IntegrationTest {
             }
         }
 
-        rbacMapper = new JdbcRbacMapper(JDBC_URL);
+        authUserStore = new JdbcAuthUserStore(JDBC_URL);
         JwtTokenService tokenService = new JwtTokenService(testProperties());
         readerToken = tokenService.issue(new AuthPrincipal("1", 1L));
         adminToken = tokenService.issue(new AuthPrincipal("2", 1L));
@@ -291,11 +293,11 @@ class MethodSecurityH2IntegrationTest {
                 .withPropertyValues("ping.auth.secret=" + SECRET)
                 .withUserConfiguration(TestControllerConfiguration.class)
                 .withUserConfiguration(TestControllerConfiguration.ClassLevelControllerConfiguration.class)
-                .withBean(RbacMapper.class, () -> rbacMapper)
+                .withBean(AuthUserStore.class, () -> authUserStore)
                 .withConfiguration(AutoConfigurations.of(
                         WebMvcAutoConfiguration.class,
                         AuthAutoConfiguration.class,
-                        RbacMapperAutoConfiguration.class,
+                        AuthUserStoreAutoConfiguration.class,
                         PingWebSecurityAutoConfiguration.class,
                         PingMethodSecurityAutoConfiguration.class,
                         SecurityAutoConfiguration.class,
@@ -317,18 +319,24 @@ class MethodSecurityH2IntegrationTest {
         }
     }
 
-    private static class JdbcRbacMapper implements RbacMapper {
+    private static class JdbcAuthUserStore implements AuthUserStore {
 
         private final String jdbcUrl;
 
-        JdbcRbacMapper(String jdbcUrl) {
+        JdbcAuthUserStore(String jdbcUrl) {
             this.jdbcUrl = jdbcUrl;
         }
 
         @Override
-        public String findActiveUserTokenVersion(long userId) {
-            return queryOne("SELECT CAST(token_version AS CHAR) FROM sys_user "
-                    + "WHERE id = " + userId + " AND enabled = TRUE");
+        public Optional<StoredUser> findAuthUserByUsername(String username) {
+            return queryOne("SELECT id, username, password_hash, enabled, token_version FROM sys_user "
+                    + "WHERE username = '" + username.replace("'", "''") + "'", JdbcAuthUserStore::mapUser);
+        }
+
+        @Override
+        public Optional<StoredUser> findActiveAuthUserById(long userId) {
+            return queryOne("SELECT id, username, password_hash, enabled, token_version FROM sys_user "
+                    + "WHERE id = " + userId + " AND enabled = TRUE", JdbcAuthUserStore::mapUser);
         }
 
         @Override
@@ -347,9 +355,36 @@ class MethodSecurityH2IntegrationTest {
                     + "WHERE ur.user_id = " + userId + " AND r.enabled = TRUE");
         }
 
-        private String queryOne(String sql) {
-            List<String> rows = queryList(sql);
-            return rows.isEmpty() ? null : rows.get(0);
+        @Override
+        public void insertUser(String username, String passwordHash) {
+            try {
+                execute("INSERT INTO sys_user (username, password_hash, enabled, token_version) VALUES ('"
+                        + username.replace("'", "''") + "', '" + passwordHash.replace("'", "''")
+                        + "', TRUE, 1)");
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
+        }
+
+        private static StoredUser mapUser(java.sql.ResultSet resultSet) throws java.sql.SQLException {
+            long tokenVersion = resultSet.getObject(5) == null ? 0L : resultSet.getLong(5);
+            return new StoredUser(resultSet.getLong(1), resultSet.getString(2), resultSet.getString(3),
+                    resultSet.getBoolean(4), tokenVersion);
+        }
+
+        @FunctionalInterface
+        private interface RowMapper<T> {
+            T map(java.sql.ResultSet resultSet) throws java.sql.SQLException;
+        }
+
+        private <T> Optional<T> queryOne(String sql, RowMapper<T> mapper) {
+            try (Connection connection = DriverManager.getConnection(jdbcUrl, "sa", "");
+                 var statement = connection.createStatement();
+                 var resultSet = statement.executeQuery(sql)) {
+                return resultSet.next() ? Optional.of(mapper.map(resultSet)) : Optional.empty();
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
         }
 
         private List<String> queryList(String sql) {

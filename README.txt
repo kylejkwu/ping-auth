@@ -54,7 +54,7 @@ LAYOUT
     src/main/java/com/ping/auth/jwt
         JWT token issuance and validation.
     src/main/java/com/ping/auth/mybatis
-        RbacMapper contract and adapters for current user state, permissions, and roles.
+        AuthUserStore contract and host user record.
     src/main/java/com/ping/auth/security
         Spring Security filter chain and bearer token filter.
     sql
@@ -82,66 +82,36 @@ DATABASE
     It includes users, roles, permissions, and assignments.
     sql/example.insert.sql provides sample data.
     This jar does not access the database and contains no MyBatis XML.
-    The host application implements the contracts below and registers them
-    as Spring beans.
+    The host application implements the contract below and registers it
+    as a Spring bean.
     H2 is used only in this project's tests and is not packaged into the jar.
 
 
-You should impletations
------------------------
+You should implement
+--------------------
 
-    Required for request authentication and authorization:
+    Register one bean of type com.ping.auth.mybatis.AuthUserStore.
+    Implement it with MyBatis, JDBC, JPA, or any other persistence layer:
 
-    1. com.ping.auth.mybatis.RbacMapper
-       Implement with MyBatis, JDBC, JPA, or any other persistence layer:
+        Optional<StoredUser> findAuthUserByUsername(String username);
+        Optional<StoredUser> findActiveAuthUserById(long userId);
+        List<String> findUserPermissionCodes(long userId);
+        List<String> findUserRoleCodes(long userId);
+        void insertUser(String username, String passwordHash);
 
-           String findActiveUserTokenVersion(long userId);
-           List<String> findUserPermissionCodes(long userId);
-           List<String> findUserRoleCodes(long userId);
+    StoredUser fields:
+        long id, String username, String passwordHash,
+        boolean enabled, Long tokenVersion
 
-       findActiveUserTokenVersion returns the current token_version as text
-       only when the user exists and is enabled; otherwise return null.
-       findUserPermissionCodes returns active permission codes for the user.
-       findUserRoleCodes returns active role codes for the user.
-       The jar adapts this mapper into UserLookupService and
-       GrantedAuthoritiesResolver automatically.
+    findAuthUserByUsername loads the account for login by username.
+    findActiveAuthUserById loads the active account for token validation by id.
+    findUserPermissionCodes and findUserRoleCodes return active codes for the user.
+    insertUser stores the encoded passwordHash as provided.
 
-    2. org.springframework.security.core.userdetails.UserDetailsService
-       Load the current account by username for Spring Security's
-       DaoAuthenticationProvider during login. Return a UserDetails whose
-       getUsername() is the stable user identifier used in the JWT subject.
-       Disabled accounts must have isEnabled() == false.
-
-    Optional, override only if needed:
-
-    3. com.ping.auth.core.UserLookupService
-       Override the RbacMapper adapter if user state comes from elsewhere.
-
-    4. com.ping.auth.core.GrantedAuthoritiesResolver
-       Override the RbacMapper adapter if roles and permissions come from elsewhere.
-
-    5. com.ping.auth.core.RegistrationStore
-       Required to enable RegistrationService:
-
-           Optional<String> findUserIdByUsername(String username);
-           void insertUser(String username, String passwordHash);
-
-       insertUser must store the encoded passwordHash as provided.
-       RegistrationService validates the request, checks for an existing
-       username, encodes the password with PasswordEncoder, and delegates
-       insertion to this bean.
-
-    6. org.springframework.security.crypto.password.PasswordEncoder
-       Defaults to Spring Security's DelegatingPasswordEncoder ({bcrypt} for
-       newly encoded passwords). Define your own bean to use another algorithm.
-
-    7. com.ping.auth.core.AuthenticationService
-       Override the default SpringSecurityAuthenticationService if login
-       uses a different flow.
-
-    8. com.ping.auth.core.RegistrationService
-       Override the default SpringSecurityRegistrationService if registration
-       uses a different flow.
+    The jar creates UserDetailsService, UserLookupService,
+    GrantedAuthoritiesResolver, RegistrationStore, AuthenticationService,
+    RegistrationService, and PasswordEncoder from this single bean.
+    Override any of these Spring beans only if you need a different behavior.
 
     JWT carries identity only, never roles or permissions:
       sub = sys_user.id as text
@@ -153,7 +123,7 @@ You should impletations
     for enabled roles and permissions, and exposed as PERM_ + code.
     Enabled roles are loaded from sys_user_role -> sys_role and exposed
     as ROLE_ + code.
-    No MyBatis XML is bundled; provide your own RbacMapper implementation.
+    No MyBatis XML is bundled; implement AuthUserStore in the host application.
 
 
 PERMISSION AND ROLE CHECKS

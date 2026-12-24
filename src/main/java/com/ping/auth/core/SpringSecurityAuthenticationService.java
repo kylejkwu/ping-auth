@@ -4,14 +4,13 @@ import com.ping.auth.exception.AuthException;
 import com.ping.auth.model.AuthPrincipal;
 import com.ping.auth.model.AuthRequest;
 import com.ping.auth.model.AuthResult;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -24,7 +23,7 @@ public class SpringSecurityAuthenticationService implements AuthenticationServic
 
     private final AuthenticationManager authenticationManager;
     private final TokenService tokenService;
-    private final RegistrationStore registrationStore;
+    private final java.util.function.Function<String, AuthPrincipal> principalResolver;
 
     public SpringSecurityAuthenticationService(UserDetailsService userDetailsService,
                                                PasswordEncoder passwordEncoder,
@@ -36,11 +35,24 @@ public class SpringSecurityAuthenticationService implements AuthenticationServic
                                                PasswordEncoder passwordEncoder,
                                                TokenService tokenService,
                                                RegistrationStore registrationStore) {
+        this(userDetailsService, passwordEncoder, tokenService, registrationStore, null);
+    }
+
+    public SpringSecurityAuthenticationService(UserDetailsService userDetailsService,
+                                               PasswordEncoder passwordEncoder,
+                                               TokenService tokenService,
+                                               RegistrationStore registrationStore,
+                                               java.util.function.Function<String, AuthPrincipal> principalResolver) {
         DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
         provider.setPasswordEncoder(passwordEncoder);
         this.authenticationManager = new ProviderManager(List.of(provider));
         this.tokenService = tokenService;
-        this.registrationStore = registrationStore;
+        this.principalResolver = principalResolver != null ? principalResolver : username -> {
+            String userId = registrationStore == null
+                    ? username
+                    : registrationStore.findUserIdByUsername(username).orElse(null);
+            return userId == null ? null : new AuthPrincipal(userId, null);
+        };
     }
 
     @Override
@@ -53,13 +65,10 @@ public class SpringSecurityAuthenticationService implements AuthenticationServic
             Authentication authentication = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(
                             request.principal(), new String(request.credentials())));
-            UserDetails userDetails = (UserDetails) authentication.getPrincipal();
-            String userId = userDetails.getUsername();
-            if (registrationStore != null) {
-                userId = registrationStore.findUserIdByUsername(userDetails.getUsername())
-                        .orElseThrow(() -> new AuthException("Invalid credentials"));
+            AuthPrincipal principal = principalResolver.apply(request.principal().trim());
+            if (principal == null) {
+                throw new AuthException("Invalid credentials");
             }
-            AuthPrincipal principal = new AuthPrincipal(userId, null);
             String token = tokenService.issue(principal);
             return new AuthResult(principal, token, null);
         } catch (UsernameNotFoundException | BadCredentialsException | DisabledException ex) {

@@ -8,6 +8,8 @@ import com.ping.auth.core.RegistrationService;
 import com.ping.auth.core.RegistrationStore;
 import com.ping.auth.core.SpringSecurityAuthenticationService;
 import com.ping.auth.core.SpringSecurityRegistrationService;
+import com.ping.auth.mybatis.AuthUserStore;
+import com.ping.auth.model.AuthPrincipal;
 import com.ping.auth.jwt.JwtTokenService;
 import com.ping.auth.jwt.JwtTokenValidator;
 import com.ping.auth.security.JwtAuthenticationFilter;
@@ -49,9 +51,17 @@ public class AuthAutoConfiguration {
     AuthenticationService authenticationService(UserDetailsService userDetailsService,
                                                 PasswordEncoder passwordEncoder,
                                                 TokenService tokenService,
-                                                org.springframework.beans.factory.ObjectProvider<RegistrationStore> registrationStore) {
+                                                org.springframework.beans.factory.ObjectProvider<RegistrationStore> registrationStore,
+                                                org.springframework.beans.factory.ObjectProvider<AuthUserStore> authUserStore) {
+        java.util.function.Function<String, AuthPrincipal> principalResolver = null;
+        AuthUserStore store = authUserStore.getIfAvailable();
+        if (store != null) {
+            principalResolver = username -> store.findAuthUserByUsername(username)
+                    .map(user -> new AuthPrincipal(String.valueOf(user.id()), user.tokenVersion()))
+                    .orElse(null);
+        }
         return new SpringSecurityAuthenticationService(userDetailsService, passwordEncoder, tokenService,
-                registrationStore.getIfAvailable());
+                registrationStore.getIfAvailable(), principalResolver);
     }
 
     @Bean

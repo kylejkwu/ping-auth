@@ -7,6 +7,7 @@ import com.ping.auth.exception.TokenException;
 import com.ping.auth.model.AuthPrincipal;
 import com.ping.auth.core.TokenService;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -17,6 +18,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class JwtTokenValidatorTest {
+
+    @BeforeEach
+    void clearContextBefore() {
+        SecurityContextHolder.clearContext();
+    }
 
     @AfterEach
     void clearContext() {
